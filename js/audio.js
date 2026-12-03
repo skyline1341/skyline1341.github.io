@@ -10,7 +10,9 @@ export class AudioEngine {
     this.playing = false;
     this.startCtxTime = 0;  // ctx.currentTime в момент start()
     this.startOffset = 0;   // позиция трека, с которой стартовали
-    this.pausedAt = 0;      // позиция трека на паузе
+    this.pausedAt = 0;      // позиция трека на паузе (в т.ч. отрицательная в отсчёте)
+    this.resumeGen = 0;     // поколение resume(): отменяет resume, если за время
+                            // await ctx.resume() снова нажали паузу
   }
 
   // Вызывать из обработчика клика/тапа — иначе браузер заблокирует контекст
@@ -66,6 +68,7 @@ export class AudioEngine {
   }
 
   pause() {
+    this.resumeGen++; // отменяет незавершённый resume (гонка await ctx.resume)
     if (!this.playing) return;
     this.pausedAt = this.getTime();
     this.stopSource();
@@ -74,12 +77,17 @@ export class AudioEngine {
 
   async resume() {
     if (this.playing) return;
+    const gen = ++this.resumeGen;
     // во время паузы браузер мог сам суспендить контекст (iOS Safari — всегда,
     // Chrome — для «тихого» контекста): без подъёма currentTime стоит навечно
     if (this.ctx && this.ctx.state === 'suspended') {
       try { await this.ctx.resume(); } catch (e) { /* политика autoplay */ }
     }
-    this.play(this.pausedAt);
+    if (gen !== this.resumeGen) return; // за время await снова нажали паузу
+    // пауза внутри предстартового отсчёта (pausedAt < 0): остаток отсчёта
+    // становится новой задержкой — аудио стартует из 0 ровно когда часы дойдут до 0,
+    // часы продолжаются с pausedAt, синхрония звука и нот сохраняется
+    this.play(Math.max(0, this.pausedAt), Math.max(0, -this.pausedAt));
   }
 
   stop() {

@@ -39,7 +39,9 @@ export function startGame({ engine, chart, duration, diff, getCalMs, onEnd }) {
   let cdText = '';
   function updateCountdown(st) {
     let text = '';
-    if (st < 0) text = String(Math.ceil(-st));          // 3 · 2 · 1
+    // clamp: при отрицательной калибровке songTime чуть ниже -LEAD_IN_SEC,
+    // иначе на мгновение мелькнуло бы «4»
+    if (st < 0) text = String(Math.min(LEAD_IN_SEC, Math.ceil(-st))); // 3 · 2 · 1
     else if (st < START_FLASH_SEC) text = 'СТАРТ!';     // короткая вспышка на старте
     if (text === cdText) return; // не перезапускаем анимацию каждый кадр
     cdText = text;
@@ -77,6 +79,12 @@ export function startGame({ engine, chart, duration, diff, getCalMs, onEnd }) {
     if (paused || ended) return;
     lastTapLane = lane;
     const st = songTime();
+    if (st < 0) {
+      // предстартовый отсчёт: нот ещё нет — тап только подсвечивает дорожку,
+      // без Miss-штрафа (иначе случайные тапы под «3·2·1» портили бы статистику)
+      scene.flashLane(lane);
+      return;
+    }
     let best = null;
     let bestDt = Infinity;
     for (let i = first; i < notes.length; i++) {

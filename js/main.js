@@ -3,6 +3,7 @@
 
 import { AudioEngine } from './audio.js';
 import { buildChart } from './chart.js';
+import * as storage from './storage.js';
 import {
   DIFFICULTIES, MAX_FILE_MB, MAX_TRACK_SEC, grade, MEDIA_TRACKS, LAST_TRACK_KEY,
 } from './config.js';
@@ -26,7 +27,12 @@ const state = {
   calMs: 0,        // калибровка: + смещает ноты «позже», − «раньше»
   chart: [],
   game: null,      // экземпляр игры (startGame)
+  trackId: '',     // id текущего трека в IndexedDB (для рекордов)
 };
+
+// Библиотека на экране загрузки: свои треки из IndexedDB + рекорды всех треков
+let customTracks = []; // { id, name, type, lastModified, blob, onsets, addedAt }
+let records = {};      // trackId → { id, grade, score, date }
 
 // ---------- загрузка файла ----------
 const drop = $('drop');
@@ -144,9 +150,29 @@ async function runHandle(file, mediaFile, seq) {
 
   if (seq !== handleSeq) return; // пока ждали анализ, подали более свежий файл
   state.mediaFile = mediaFile; // «последний трек» запоминаем только для победившей цепочки
+  state.trackId = mediaFile ? storage.mediaId(mediaFile) : storage.fileId(file);
+  if (!mediaFile) persistCustomTrack(file, state.trackId);
   $('track-name').textContent = state.fileName;
   renderDiffList();
   show('scr-diff');
+}
+
+// Свой файл едет в IndexedDB (аудио + уже построенный чарт) — при следующем
+// входе он будет в списке треков и пропустит повторный анализ
+function persistCustomTrack(file, id) {
+  const entry = {
+    id, name: file.name, type: file.type,
+    lastModified: file.lastModified, blob: file,
+    onsets: state.onsets, addedAt: Date.now(),
+  };
+  storage.saveTrack(entry)
+    .then(() => {
+      const i = customTracks.findIndex((t) => t.id === id);
+      if (i >= 0) customTracks[i] = entry;
+      else customTracks.push(entry);
+      renderTrackList();
+    })
+    .catch(() => { /* приватный режим/переполнение — играем без сохранения */ });
 }
 
 // Анализ в module-воркере; mono передаём transferable (без копии)
@@ -262,12 +288,22 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- результаты ----------
 function showResults(stats) {
-  $('res-grade').textContent = grade(stats.accuracy);
+  const g = grade(stats.accuracy);
+  $('res-grade').textContent = g;
   $('res-stats').innerHTML =
     `<div>Счёт: <b>${stats.score}</b></div>` +
     `<div>Perfect: <b>${stats.perfect}</b> · Good: <b>${stats.good}</b> · Miss: <b>${stats.miss}</b></div>` +
     `<div>Макс. комбо: <b>${stats.maxCombo}</b> · Точность: <b>${(stats.accuracy * 100).toFixed(1)}%</b></div>`;
   show('scr-results');
+  // лучший результат трека (по очкам) — в IndexedDB, и сразу в таблицу списка
+  if (state.trackId) {
+    storage.saveRecord(state.trackId, { grade: g, score: stats.score, date: Date.now() })
+      .then((rec) => {
+        records[state.trackId] = rec;
+        renderTrackList();
+      })
+      .catch(() => { /* приватный режим — рекорд не сохраняем */ });
+  }
 }
 
 $('btn-again').addEventListener('click', () => $('btn-play').click());
@@ -281,29 +317,91 @@ window.__test = {
   setDiff: (id) => { state.diffId = id; },
   suspendCtx: () => engine.ctx && engine.ctx.suspend(),
   enginePlaying: () => engine.playing,
+  // состояние планирования источника: lead>0 значит старт звука ещё отложен
+  engineInfo: () => ({
+    startOffset: engine.startOffset,
+    lead: engine.ctx ? engine.startCtxTime - engine.ctx.currentTime : 0,
+    clock: engine.getTime(),
+  }),
   get game() { return state.game; },
 };
 
 show('scr-upload');
 
-// ---------- медиатека: готовые треки из media/ ----------
-// Кнопки-выбор + автозагрузка: после перезагрузки стартует последний игравший
-// трек (localStorage), иначе — Demo (media/default.mp3).
-// ?nodefault — отключить автозагрузку (нужно для e2e).
+// ---------- список треков: медиатека + сохранённые файлы, с рекордами ----------
+// Табличка: название | лучший рекорд (грейд · очки) | дата рекорда.
+// Готовые треки из media/ + свои треки из IndexedDB; строку своего трека можно удалить.
 function renderTrackList() {
-  const list = $('track-list');
-  list.innerHTML = '';
-  for (const tr of MEDIA_TRACKS) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'track-btn';
-    b.dataset.file = tr.file;
-    b.textContent = tr.label;
-    b.addEventListener('click', () => loadMediaTrack(tr));
-    list.appendChild(b);
+  const tbody = $('track-tbody');
+  tbody.innerHTML = '';
+  const rows = [
+    ...MEDIA_TRACKS.map((tr) => ({
+      id: storage.mediaId(tr.file), file: tr.file, name: tr.label, removable: false,
+    })),
+    ...customTracks.map((t) => ({
+      id: t.id, file: null, name: t.name.replace(/\.[^.]+$/, ''), removable: true,
+    })),
+  ];
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    tr.dataset.id = row.id;
+    if (row.file) tr.dataset.file = row.file; // e2e сверяет медиатеку по data-file
+    const rec = records[row.id];
+    tr.innerHTML =
+      '<td class="t-name"></td>' +
+      `<td class="t-rec">${rec ? `<span class="t-grade">${rec.grade}</span>&nbsp;·&nbsp;${rec.score}` : '—'}</td>` +
+      `<td class="t-date">${rec ? new Date(rec.date).toLocaleDateString('ru-RU') : ''}</td>` +
+      `<td>${row.removable ? '<button class="t-del" type="button" title="Удалить трек">✕</button>' : ''}</td>`;
+    tr.querySelector('.t-name').textContent = row.name;
+    if (row.removable) {
+      tr.querySelector('.t-del').addEventListener('click', (e) => {
+        e.stopPropagation(); // не запускать загрузку трека
+        deleteCustomTrack(row.id);
+      });
+    }
+    tr.addEventListener('click', () => playRow(row.id));
+    tbody.appendChild(tr);
   }
 }
-renderTrackList();
+
+async function loadLibrary() {
+  try {
+    customTracks = await storage.getTracks();
+    for (const r of await storage.getRecords()) records[r.id] = r;
+  } catch (e) { /* IndexedDB недоступен (приватный режим) — только медиатека */ }
+  renderTrackList();
+}
+loadLibrary();
+
+function playRow(id) {
+  if (id.startsWith('media:')) {
+    const tr = MEDIA_TRACKS.find((t) => storage.mediaId(t.file) === id);
+    if (tr) loadMediaTrack(tr);
+    return;
+  }
+  const t = customTracks.find((x) => x.id === id);
+  if (t) loadCustomTrack(t);
+}
+
+function loadCustomTrack(t) {
+  try {
+    // чарт уже лежит в IndexedDB — прогреваем им кэш sessionStorage,
+    // и runHandle пропустит повторный анализ в воркере
+    if (t.onsets && t.onsets.length) {
+      try { sessionStorage.setItem(`ps:${t.id}`, JSON.stringify({ onsets: t.onsets })); } catch (e) { /* приватный режим */ }
+    }
+    const file = new File([t.blob], t.name, { type: t.type || '', lastModified: t.lastModified });
+    handleFile(file, null);
+  } catch (e) {
+    setErr('Не удалось прочитать сохранённый трек');
+  }
+}
+
+function deleteCustomTrack(id) {
+  storage.deleteTrack(id).catch(() => {});
+  customTracks = customTracks.filter((t) => t.id !== id);
+  renderTrackList(); // рекорд оставляем: тот же файл вернётся со своим рекордом
+}
 
 async function loadMediaTrack(tr) {
   try {
