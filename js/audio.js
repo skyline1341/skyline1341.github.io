@@ -50,14 +50,17 @@ export class AudioEngine {
     return { mono, sampleRate: buf.sampleRate, duration: buf.duration };
   }
 
-  // Запуск воспроизведения с позиции трека off (сек). Предыдущий источник глушится.
-  play(off = 0) {
+  // Запуск воспроизведения с позиции трека off (сек) с отсрочкой delay (сек).
+  // startCtxTime сдвигается на delay — getTime() во время отсрочки уходит в минус,
+  // и часы Remain синхронны со звуком (ноты летят ровно по музыке).
+  play(off = 0, delay = 0) {
     this.stopSource();
     this.src = this.ctx.createBufferSource();
     this.src.buffer = this.buffer;
     this.src.connect(this.ctx.destination);
-    this.src.start(0, Math.max(0, off));
-    this.startCtxTime = this.ctx.currentTime;
+    const when = this.ctx.currentTime + Math.max(0, delay);
+    this.src.start(when, Math.max(0, off));
+    this.startCtxTime = when;
     this.startOffset = off;
     this.playing = true;
   }
