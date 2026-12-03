@@ -17,26 +17,43 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-  touch-action: none;
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-#stage { position: fixed; inset: 0; z-index: 0; }
-#stage canvas { display: block; }
+/* touch-action: none — только там, где идёт игра. Вешать его на html/body
+   нельзя: предок с none глушит жест прокрутки у внутренних контейнеров, и на
+   iOS Safari длинный список треков не прокрутится пальцем. */
+#stage { position: fixed; inset: 0; z-index: 0; touch-action: none; }
+#stage canvas { display: block; touch-action: none; }
 
 /* --- экраны-оверлеи --- */
+/* Экран может быть выше вьюпорта (длинный список треков) — скроллим сам экран.
+   Центрирование содержимого — auto-отступами у первого/последнего ребёнка:
+   при переполнении они схлопываются в 0 и верхняя часть не обрезается
+   (в отличие от justify-content: center + overflow). */
 .screen {
   position: fixed; inset: 0; z-index: 10;
   display: none;
-  align-items: center; justify-content: center;
+  align-items: center; justify-content: flex-start;
   flex-direction: column; gap: 18px;
   background: radial-gradient(ellipse at 50% 30%, #101827 0%, var(--bg) 70%);
   padding: 24px; text-align: center;
+  overflow: hidden auto; /* только вертикаль: иначе на узких окнах лезет горизонтальный скролл */
+  overscroll-behavior: contain;
+  touch-action: pan-y; /* на iOS без этого по экрану-оверлею не прокрутить */
+  scrollbar-width: thin; scrollbar-color: #2b3a4a transparent;
 }
 .screen.active { display: flex; }
-.screen.hud-only { background: none; pointer-events: none; justify-content: space-between; align-items: stretch; }
+.screen:not(.hud-only) > :first-child { margin-top: auto; }
+.screen:not(.hud-only) > :last-child { margin-bottom: auto; }
+/* игровой экран: без скролла и без pan-y — тапы по сцене не должны порождать жест */
+.screen.hud-only {
+  background: none; pointer-events: none;
+  justify-content: space-between; align-items: stretch;
+  overflow: hidden; touch-action: none;
+}
 .screen.hud-only button { pointer-events: auto; }
 
 h1 { font-size: clamp(36px, 8vw, 72px); letter-spacing: 0.12em; text-shadow: 0 0 24px rgba(34, 211, 238, 0.45); }
@@ -49,7 +66,7 @@ h2 { font-size: clamp(20px, 4vw, 32px); }
 /* --- drop-zone --- */
 #drop {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
-  width: min(520px, 90vw); padding: 42px 24px;
+  width: min(520px, 100%); padding: 42px 24px;
   border: 2px dashed #2b3a4a; border-radius: 16px;
   cursor: pointer; transition: border-color .2s, background .2s;
 }
@@ -77,14 +94,45 @@ h2 { font-size: clamp(20px, 4vw, 32px); }
   color: var(--muted); font-size: 15px; padding: 2px 6px;
 }
 .t-del:hover { color: #f87171; }
-#err { color: #f87171; max-width: 520px; font-size: 15px; white-space: pre-line; }
+#err { color: #f87171; max-width: 520px; font-size: 15px; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* --- экран загрузки трека --- */
+/* «пластинка»: концентрические дорожки + неоновая кромка, вращается */
+.loader-disc {
+  width: 128px; height: 128px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background:
+    radial-gradient(circle at 50% 50%, var(--cyan) 0 6px, transparent 7px),
+    repeating-radial-gradient(circle at 50% 50%, #1b2735 0 3px, #0f1722 3px 7px);
+  border: 2px solid rgba(34, 211, 238, 0.45);
+  box-shadow: 0 0 34px rgba(34, 211, 238, 0.35), inset 0 0 22px rgba(0, 0, 0, 0.65);
+  animation: disc-spin 2.6s linear infinite;
+}
+.loader-disc span {
+  font-size: 46px; color: var(--cyan);
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.7);
+  animation: disc-spin-rev 2.6s linear infinite; /* ноту держим прямо */
+}
+@keyframes disc-spin { to { transform: rotate(360deg); } }
+@keyframes disc-spin-rev { to { transform: rotate(-360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .loader-disc, .loader-disc span { animation: none; } /* вечное вращение — плохая идея при вестибулярной чувствительности */
+}
+.prog-name {
+  max-width: min(480px, 100%); font-size: 17px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#prog-pct {
+  font-size: clamp(28px, 6vw, 44px); font-weight: 800; color: var(--cyan);
+  font-variant-numeric: tabular-nums; text-shadow: 0 0 18px rgba(34, 211, 238, 0.5);
+}
+.prog-stage { color: var(--muted); }
 
 /* --- прогресс --- */
-.bar { width: min(480px, 85vw); height: 10px; border-radius: 6px; background: #182230; overflow: hidden; }
+.bar { width: min(480px, 100%); height: 10px; border-radius: 6px; background: #182230; overflow: hidden; }
 #prog-bar { height: 100%; width: 0%; border-radius: 6px;
   background: linear-gradient(90deg, var(--cyan), var(--magenta));
   transition: width .15s; }
-#prog-text { color: var(--muted); }
 
 /* --- сложность --- */
 #diff-list { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
@@ -143,8 +191,12 @@ button { font: inherit; color: var(--text); border-radius: 10px; padding: 12px 2
 /* --- пауза --- */
 #pause-overlay {
   position: fixed; inset: 0; z-index: 20;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 20px;
   background: rgba(6, 9, 14, 0.86); backdrop-filter: blur(3px);
+  overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y;
 }
+/* то же центрирование auto-отступами: в низком ландшафтном окне кнопки не обрежутся */
+#pause-overlay > :first-child { margin-top: auto; }
+#pause-overlay > :last-child { margin-bottom: auto; }
 #pause-overlay.hidden { display: none; }
 .hidden { display: none !important; }
