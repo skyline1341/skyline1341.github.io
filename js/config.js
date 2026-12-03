@@ -50,6 +50,12 @@ export const SCORE_GOOD = 150;
 export const SCORE_MISS = SCORE_PERFECT / 2;
 export const COMBO_CAP = 100;       // множитель счёта до x2
 
+// Предстартовый отсчёт: трек и ноты стартуют через LEAD_IN_SEC после входа
+// на экран игры (на экране — «3 · 2 · 1», затем вспышка «СТАРТ!» на START_FLASH_SEC).
+// Без него первые ноты уже пролетают, пока игрок освоился.
+export const LEAD_IN_SEC = 3;
+export const START_FLASH_SEC = 0.6;
+
 export const HIT_LINE_FRAC = 0.8;   // позиция линии удара (доля высоты)
 export const NOTE_H_FRAC = 0.1;     // свечение у хит-линии (доля высоты)
 // Нота — перспективная плитка: её «хвост» уходит вглубь поля на NOTE_P_LEN
