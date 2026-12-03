@@ -58,15 +58,25 @@ h2 { font-size: clamp(20px, 4vw, 32px); }
 .drop-icon { font-size: 44px; color: var(--cyan); }
 #file-info { color: var(--muted); font-size: 14px; min-height: 18px; }
 
-/* --- медиатека: готовые треки из media/ --- */
+/* --- список треков: медиатека + сохранённые файлы, с рекордами --- */
 .tracks-caption { color: var(--muted); font-size: 14px; margin: 16px 0 8px; }
-.track-list { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-.track-btn {
-  padding: 9px 14px; border-radius: 12px; cursor: pointer; font-size: 14px;
-  background: transparent; border: 1px solid #33404d; color: var(--muted);
-  transition: color .15s, border-color .15s;
+#track-table { width: min(540px, 92%); border-collapse: collapse; font-size: 15px; }
+#track-table th {
+  color: var(--muted); font-size: 12px; font-weight: 600; text-align: left;
+  text-transform: uppercase; letter-spacing: .06em; padding: 6px 10px;
 }
-.track-btn:hover { color: var(--text); border-color: var(--cyan); }
+#track-table td { padding: 9px 10px; border-top: 1px solid #22303d; vertical-align: middle; }
+#track-table tbody tr { cursor: pointer; transition: background .15s; }
+#track-table tbody tr:hover { background: rgba(34, 211, 238, 0.08); }
+.t-name { color: var(--text); }
+.t-rec { color: var(--muted); white-space: nowrap; }
+.t-grade { font-weight: 800; color: var(--lime); }
+.t-date { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.t-del {
+  background: none; border: none; cursor: pointer;
+  color: var(--muted); font-size: 15px; padding: 2px 6px;
+}
+.t-del:hover { color: #f87171; }
 #err { color: #f87171; max-width: 520px; font-size: 15px; white-space: pre-line; }
 
 /* --- прогресс --- */
