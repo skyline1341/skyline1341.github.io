@@ -37,10 +37,8 @@ const fileInput = $('file');
 window.addEventListener('dragover', (e) => e.preventDefault()); // не даём открыть файл мимо зоны
 window.addEventListener('drop', (e) => e.preventDefault());
 fileInput.addEventListener('change', () => {
-  if (fileInput.files.length) {
-    state.mediaFile = null; // свой файл — не из медиатеки
-    handleFile(fileInput.files[0]);
-  }
+  // свой файл — mediaFile остаётся null (в очередь, см. handleFile)
+  if (fileInput.files.length) handleFile(fileInput.files[0]);
 });
 drop.addEventListener('dragover', (e) => {
   e.preventDefault();
@@ -50,10 +48,7 @@ drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => {
   e.preventDefault();
   drop.classList.remove('over');
-  if (e.dataTransfer.files.length) {
-    state.mediaFile = null; // свой файл — не из медиатеки
-    handleFile(e.dataTransfer.files[0]);
-  }
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]); // свой файл
 });
 
 function setErr(msg) {
@@ -64,7 +59,20 @@ function cacheKey(file) {
   return `ps:${file.name}|${file.size}|${file.lastModified}`;
 }
 
-async function handleFile(file) {
+// Очередация обработки файлов: автозагрузка медиатеки и ручной выбор могут
+// переплестись (fetch+decode+анализ длятся секунды), и тогда onsets одного трека
+// лягут на аудио другого. seq — номер последнего поданного файла: цепочка,
+// успевшая устареть, сворачивается после каждого await.
+let handleSeq = 0;
+let handleQueue = Promise.resolve();
+
+function handleFile(file, mediaFile = null) {
+  const seq = ++handleSeq;
+  handleQueue = handleQueue.then(() => runHandle(file, mediaFile, seq));
+}
+
+async function runHandle(file, mediaFile, seq) {
+  if (seq !== handleSeq) return; // уже подан более свежий файл
   setErr('');
   if (file.size > MAX_FILE_MB * 1024 * 1024) {
     setErr(`Файл больше ${MAX_FILE_MB} МБ`);
@@ -87,14 +95,17 @@ async function handleFile(file) {
   } catch (e) { /* приватный режим — без кэша */ }
 
   const ab = await file.arrayBuffer();
+  if (seq !== handleSeq) return;
   let decoded;
   try {
     decoded = await engine.decode(ab);
   } catch (e) {
+    if (seq !== handleSeq) return; // устаревшая цепочка — UI уже не наш
     setErr('Не удалось прочитать аудио — поддерживаются MP3, M4A, WAV, OGG');
     show('scr-upload');
     return;
   }
+  if (seq !== handleSeq) return;
   state.duration = decoded.duration;
   state.fileName = file.name.replace(/\.[^.]+$/, '');
 
@@ -121,6 +132,7 @@ async function handleFile(file) {
     try {
       state.onsets = await runAnalysis(decoded.mono, decoded.sampleRate);
     } catch (e) {
+      if (seq !== handleSeq) return;
       setErr('Не удалось построить чарт — ошибка анализа');
       show('scr-upload');
       return;
@@ -130,6 +142,8 @@ async function handleFile(file) {
     } catch (e) { /* переполнение/приватный режим — играем без кэша */ }
   }
 
+  if (seq !== handleSeq) return; // пока ждали анализ, подали более свежий файл
+  state.mediaFile = mediaFile; // «последний трек» запоминаем только для победившей цепочки
   $('track-name').textContent = state.fileName;
   renderDiffList();
   show('scr-diff');
@@ -299,8 +313,7 @@ async function loadMediaTrack(tr) {
     if (!blob.size) return;
     // lastModified:0 — стабильный ключ кэша sessionStorage между перезагрузками
     const file = new File([blob], tr.file, { type: 'audio/mpeg', lastModified: 0 });
-    state.mediaFile = tr.file;
-    await handleFile(file);
+    handleFile(file, tr.file); // mediaFile зафиксируется, только если цепочка победит
   } catch (e) { /* нет файла/сеть недоступна — обычный сценарий с загрузкой */ }
 }
 

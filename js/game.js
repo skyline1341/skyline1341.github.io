@@ -24,6 +24,7 @@ export function startGame({ engine, chart, duration, diff, getCalMs, onEnd }) {
   let miss = 0;
   let paused = false;
   let ended = false;
+  let lastTapLane = -1; // для e2e: в какую дорожку реально попал тап/клавиша
 
   const stage = document.getElementById('stage');
   const hudScore = document.getElementById('hud-score');
@@ -51,6 +52,7 @@ export function startGame({ engine, chart, duration, diff, getCalMs, onEnd }) {
 
   function hitLane(lane) {
     if (paused || ended) return;
+    lastTapLane = lane;
     const st = songTime();
     let best = null;
     let bestDt = Infinity;
@@ -190,6 +192,7 @@ export function startGame({ engine, chart, duration, diff, getCalMs, onEnd }) {
     isPaused: () => paused,
     // для e2e: активны ли сейчас разряды молнии Perfect
     boltCount: () => scene.boltLife.reduce((acc, v) => acc + (v > 0 ? 1 : 0), 0),
+    lastTap: () => lastTapLane, // для e2e: проверка тапа по перспективной дорожке
     bolt: (lane) => scene.perfectBurst(lane), // для e2e: вызвать молнию без попадания
     dispose: () => {
       engine.stop(); // при выходе из паузы трек не должен остаться играть

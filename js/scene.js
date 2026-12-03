@@ -635,10 +635,7 @@ export class Scene {
   }
 
   destroy() {
+    // первый аргумент removeView=true — Pixi 7 сам снимает канвас с DOM
     this.app.destroy(true, { children: true, texture: true, baseTexture: true });
-    // на всякий случай снимаем канвас с DOM — иначе при рестарте они наслаивались бы
-    if (this.app.view && this.app.view.parentNode) {
-      this.app.view.parentNode.removeChild(this.app.view);
-    }
   }
 }
