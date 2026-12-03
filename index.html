@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Piano Star Web</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="stage"></div>
+
+  <!-- Экран 1: выбор файла -->
+  <section id="scr-upload" class="screen active">
+    <h1>PIANO <span class="accent">STAR</span></h1>
+    <p class="sub">Загрузи любой MP3 — трек сам разложится на 4 дорожки</p>
+    <label id="drop" for="file">
+      <input type="file" id="file" accept="audio/*">
+      <span class="drop-icon">♫</span>
+      <span class="drop-text">Выбери MP3&nbsp;<span class="accent">(или перетащи сюда)</span></span>
+    </label>
+    <div id="file-info"></div>
+    <div class="tracks-caption">…или выбери готовый трек:</div>
+    <div id="track-list" class="track-list"></div>
+    <div id="err"></div>
+    <p class="keys-hint">Клавиши: <b>D</b> <b>F</b> <b>J</b> <b>K</b> или стрелки · тап по экрану</p>
+  </section>
+
+  <!-- Экран 2: прогресс анализа -->
+  <section id="scr-progress" class="screen">
+    <h2>Строю чарт…</h2>
+    <div class="bar"><div id="prog-bar"></div></div>
+    <div id="prog-text">0%</div>
+  </section>
+
+  <!-- Экран 3: выбор сложности -->
+  <section id="scr-diff" class="screen">
+    <h2 id="track-name"></h2>
+    <div id="diff-list"></div>
+    <div class="row">
+      <label class="cal">Калибровка задержки: <input type="range" id="cal-slider" min="-150" max="150" step="5" value="0"> <span id="cal-val">0&nbsp;мс</span></label>
+      <button id="btn-play" class="btn-primary">▶ Играть</button>
+    </div>
+    <button id="btn-new" class="btn-ghost">Другой трек</button>
+  </section>
+
+  <!-- Экран 4: HUD поверх игры -->
+  <section id="scr-game" class="screen hud-only">
+    <div id="hud">
+      <div id="hud-score">0</div>
+      <div id="hud-combo"></div>
+    </div>
+    <div id="judge" aria-live="polite"></div>
+    <button id="btn-pause" class="btn-ghost">⏸ Пауза</button>
+  </section>
+
+  <!-- Экран 5: результаты -->
+  <section id="scr-results" class="screen">
+    <h2>Результат</h2>
+    <div id="res-grade"></div>
+    <div id="res-stats"></div>
+    <div class="row">
+      <button id="btn-again" class="btn-primary">Играть заново</button>
+      <button id="btn-new2" class="btn-ghost">Другой трек</button>
+    </div>
+  </section>
+
+  <!-- Оверлей паузы -->
+  <div id="pause-overlay" class="hidden">
+    <h2>Пауза</h2>
+    <button id="btn-resume" class="btn-primary">Продолжить</button>
+    <button id="btn-pause-diff" class="btn-ghost">Заново с выбором сложности</button>
+    <button id="btn-pause-quit" class="btn-ghost">Сменить трек</button>
+  </div>
+
+  <script src="node_modules/pixi.js/dist/pixi.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
