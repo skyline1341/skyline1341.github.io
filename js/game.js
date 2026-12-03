@@ -6,6 +6,7 @@ import { bindInput } from './input.js';
 import {
   PERFECT_WIN, GOOD_WIN, MISS_AFTER,
   SCORE_PERFECT, SCORE_GOOD, SCORE_MISS, COMBO_CAP,
+  LEAD_IN_SEC, START_FLASH_SEC,
 } from './config.js';
 
 let current = null; // предыдущий экземпляр — уничтожаем сцену при рестарте
@@ -31,6 +32,28 @@ export function startGame({ engine, chart, duration, diff, getCalMs, onEnd }) {
   const hudCombo = document.getElementById('hud-combo');
   const judgeEl = document.getElementById('judge');
   const pauseOverlay = document.getElementById('pause-overlay');
+  const cdEl = document.getElementById('countdown');
+
+  // предстартовый отсчёт по часам трека: songTime < 0 всё это время,
+  // поэтому цифры меняются синхронно со звуком, а не по таймеру UI
+  let cdText = '';
+  function updateCountdown(st) {
+    let text = '';
+    if (st < 0) text = String(Math.ceil(-st));          // 3 · 2 · 1
+    else if (st < START_FLASH_SEC) text = 'СТАРТ!';     // короткая вспышка на старте
+    if (text === cdText) return; // не перезапускаем анимацию каждый кадр
+    cdText = text;
+    if (text) {
+      cdEl.textContent = text;
+      cdEl.classList.remove('hidden');
+      cdEl.classList.remove('pop');
+      void cdEl.offsetWidth; // перезапуск CSS-анимации появления
+      cdEl.classList.add('pop');
+    } else {
+      cdEl.classList.add('hidden');
+      cdEl.classList.remove('pop');
+    }
+  }
 
   const scene = new Scene(stage);
   scene.setApproach(diff.approach); // зона Perfect/Good под скорость этой сложности
@@ -158,6 +181,7 @@ export function startGame({ engine, chart, duration, diff, getCalMs, onEnd }) {
       beatPtr++;
     }
     autoMiss(st);
+    updateCountdown(st);
     scene.renderNotes(notes, st, diff.approach);
     scene.updateFx(dt);
     scene.app.render();
@@ -205,6 +229,8 @@ export function startGame({ engine, chart, duration, diff, getCalMs, onEnd }) {
   };
   current = api;
 
-  engine.play(0); // трек и часы стартуют вместе, из того же user gesture
+  // трек и часы стартуют вместе (из того же user gesture), но с предстартовой
+  // паузой LEAD_IN_SEC: игрок видит «3 · 2 · 1 — СТАРТ!», ноты успевают долететь
+  engine.play(0, LEAD_IN_SEC);
   return api;
 }
