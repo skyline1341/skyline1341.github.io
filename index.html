@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Piano Star Web</title>
+  <title>Piano Hero Custom</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -11,8 +11,8 @@
 
   <!-- Экран 1: выбор файла -->
   <section id="scr-upload" class="screen active">
-    <h1>PIANO <span class="accent">STAR</span></h1>
-    <p class="sub">Загрузи любой MP3 — трек сам разложится на 4 дорожки</p>
+    <h1>PIANO <span class="accent">HERO</span> CUSTOM</h1>
+    <p class="sub">Выбери на устройстве любимый трек</p>
     <label id="drop" for="file">
       <input type="file" id="file" accept=".mp3,audio/mpeg,audio/*">
       <span class="drop-icon">♫</span>
@@ -32,9 +32,13 @@
 
   <!-- Экран 2: прогресс анализа -->
   <section id="scr-progress" class="screen">
-    <h2>Строю чарт…</h2>
-    <div class="bar"><div id="prog-bar"></div></div>
-    <div id="prog-text">0%</div>
+    <div class="loader-disc" aria-hidden="true"><span>♫</span></div>
+    <h2>Загружаем трек</h2>
+    <div id="prog-name" class="prog-name"></div>
+    <div class="bar" id="prog-track" role="progressbar" aria-label="Загрузка трека"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="prog-bar"></div></div>
+    <div id="prog-pct" aria-hidden="true">0%</div>
+    <div id="prog-text" class="prog-stage" role="status" aria-live="polite"></div>
   </section>
 
   <!-- Экран 3: выбор сложности -->
