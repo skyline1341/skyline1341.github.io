@@ -5,10 +5,16 @@
 
 import {
   LANE_COLORS, HIT_LINE_FRAC, NOTE_H_FRAC, NOTE_H_MUL, NOTE_P_LEN,
-  PARTICLE_CAP, PERFECT_WIN, GOOD_WIN, PERSP_TOP,
+  PARTICLE_CAP, PERFECT_WIN, GOOD_WIN, PERSP_TOP, IND_LIGHT_SEC,
 } from './config.js';
 
-const LANES = 4;
+// PixiJS 7 не экспортирует lerpColor — смешиваем 0xRRGGBB сами
+function lerpColor(a, b, k) {
+  const r = (((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * k) & 255;
+  const g = (((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * k) & 255;
+  const bl = ((a & 255) + ((b & 255) - (a & 255)) * k) & 255;
+  return (r << 16) | (g << 8) | bl;
+}
 const STAR_COUNT = 150;
 const BEAM_COLORS = [0x22d3ee, 0xa3e635, 0xe879f9, 0xfbbf24, 0x7dd3fc];
 
@@ -128,6 +134,33 @@ function makeNoteTexture(color) {
   return tex;
 }
 
+// Индикатор момента нажатия на ноте: круглешок-кнопка — небольшой круг, чуть
+// выступающий из плоскости плитки (светлое пятно вверху + тёмный ободок снизу
+// дают объём). Белая текстура тонируется в цвет дорожки, но чуть ярче её краёв;
+// за ~0.45 с до идеального момента кнопка ярко разгорается — «пора нажимать».
+function makeKnobTexture() {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  const cx = S / 2;
+  const cy = S / 2;
+  const r = 54;
+  // Плоский «диск», лежащий на плитке ноты: без купола и бликов —
+  // круг почти равномерной яркости, чуть светлее в центре, край мягкий.
+  // Сплюснутый эллипс спрайту задаёт перспектива в renderNotes.
+  const body = ctx.createRadialGradient(cx, cy, r * 0.15, cx, cy, r);
+  body.addColorStop(0, 'rgba(255,255,255,1)');
+  body.addColorStop(0.75, 'rgba(255,255,255,0.92)');
+  body.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  return PIXI.Texture.from(c);
+}
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -155,8 +188,10 @@ function makeParticleTexture() {
 }
 
 export class Scene {
-  constructor(mountEl) {
+  // lanes — число дорожек уровня: 4 (D F J K) или 6 («Псих»: S D F J K L)
+  constructor(mountEl, lanes = 4) {
     this.mount = mountEl;
+    this.lanes = lanes | 0 || 4;
     this.app = new PIXI.Application({
       backgroundColor: 0x0b1020,
       antialias: false,
@@ -184,6 +219,12 @@ export class Scene {
     // один MeshMaterial на дорожку — все Mesh-ноты делят материал и текстуру
     this.noteMat = this.noteTex.map((t) => new PIXI.MeshMaterial(t));
     this.particleTex = makeParticleTexture();
+    // круглешок-индикатор на ноте + его свечение в цвет дорожки (пул спрайтов)
+    this.indTex = makeKnobTexture();
+    this.indPool = [];
+    this.indActive = [];
+    this.indGlowPool = [];
+    this.indGlowActive = [];
     this.shapeTex = [
       makeShapeTexture('diamond'), makeShapeTexture('heart'),
       makeShapeTexture('star'), makeShapeTexture('snow'),
@@ -227,10 +268,11 @@ export class Scene {
 
     // «светомузыка в такт»: энергия по дорожкам, поджигается beat(lane) из game.js,
     // когда нота пересекает хит-линию (попал или нет — пульс идёт по музыке)
-    this.beatE = new Float32Array(LANES);
+    this.beatE = new Float32Array(this.lanes);
 
     // мягкие цветные пятна-«помои»: дышат и вспыхивают на битах
-    this.washes = LANE_COLORS.concat([0x7dd3fc]).map((col, i) => {
+    // по пятну на дорожку + одно общее: для 4 дорожек список ровно прежний
+    this.washes = LANE_COLORS.slice(0, this.lanes).concat([0x7dd3fc]).map((col, i) => {
       const s = new PIXI.Sprite(this.particleTex);
       s.blendMode = PIXI.BLEND_MODES.ADD;
       s.anchor.set(0.5);
@@ -256,12 +298,12 @@ export class Scene {
     this.boltG = new PIXI.Graphics();
     this.boltG.blendMode = PIXI.BLEND_MODES.ADD;
     this.app.stage.addChildAt(this.boltG, this.app.stage.getChildIndex(this.particleLayer));
-    this.boltLife = new Float32Array(LANES); // время жизни разряда по дорожке
+    this.boltLife = new Float32Array(this.lanes); // время жизни разряда по дорожке
     this.boltMax = 0.35;
 
     // пулы спрайтов по дорожкам
-    this.pools = Array.from({ length: LANES }, () => []);
-    this.active = Array.from({ length: LANES }, () => []);
+    this.pools = Array.from({ length: this.lanes }, () => []);
+    this.active = Array.from({ length: this.lanes }, () => []);
 
     this.particles = [];
     for (let i = 0; i < PARTICLE_CAP; i++) {
@@ -274,7 +316,7 @@ export class Scene {
       this.particles.push({ s, life: 0, vx: 0, vy: 0 });
     }
 
-    this.laneFlash = new Float32Array(LANES);
+    this.laneFlash = new Float32Array(this.lanes);
     this.particleCursor = 0;
     this.approach = 1.0; // seconds; задаётся из game.js под сложность
 
@@ -300,7 +342,7 @@ export class Scene {
     if (!w || !h) return; // контейнер ещё не развёрнут — geometry посчитается позже
     this.w = w;
     this.h = h;
-    this.laneW = w / LANES;
+    this.laneW = w / this.lanes;
     this.hitY = h * HIT_LINE_FRAC;
     this.noteH = h * NOTE_H_FRAC;
 
@@ -315,7 +357,7 @@ export class Scene {
     const pTop = 1;
     const pBot = (this.hitY - h) / (this.hitY + h * this.perspC); // точка y = низ экрана
     const bounds = [];
-    for (let b = 0; b <= LANES; b++) {
+    for (let b = 0; b <= this.lanes; b++) {
       const pts = [];
       for (let k = 0; k <= K; k++) {
         const p = pTop + (pBot - pTop) * (k / K);
@@ -325,7 +367,7 @@ export class Scene {
       bounds.push(pts);
     }
     this.lanePoly = [];
-    for (let l = 0; l < LANES; l++) {
+    for (let l = 0; l < this.lanes; l++) {
       const poly = bounds[l].slice();
       const right = bounds[l + 1];
       for (let i = right.length - 1; i >= 0; i--) poly.push(right[i]);
@@ -334,10 +376,10 @@ export class Scene {
 
     this.bg.clear();
     this.bg.beginFill(0x0b1020).drawRect(0, 0, w, h).endFill();
-    for (let l = 0; l < LANES; l++) {
+    for (let l = 0; l < this.lanes; l++) {
       this.bg.beginFill(l % 2 ? 0x101736 : 0x0d1430).drawPolygon(this.lanePoly[l]).endFill();
     }
-    for (let b = 1; b < LANES; b++) {
+    for (let b = 1; b < this.lanes; b++) {
       const pts = bounds[b];
       this.bg.lineStyle(1, 0x1e2a52, 1).moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length; i++) this.bg.lineTo(pts[i].x, pts[i].y);
@@ -381,7 +423,7 @@ export class Scene {
     return { f: 1 / D, y: this.hitY * (1 - p) / D };
   }
 
-  // x границы дорожки b (0..LANES) при коэффициенте ширины f
+  // x границы дорожки b (0..lanes) при коэффициенте ширины f
   fieldX(b, f) {
     return this.w / 2 + (b * this.laneW - this.w / 2) * f;
   }
@@ -392,13 +434,13 @@ export class Scene {
     const b = this.persp(-pWin);
     this.bg.beginFill(0x22d3ee, alpha).drawPolygon([
       { x: this.fieldX(0, a.f), y: a.y },
-      { x: this.fieldX(LANES, a.f), y: a.y },
-      { x: this.fieldX(LANES, b.f), y: b.y },
+      { x: this.fieldX(this.lanes, a.f), y: a.y },
+      { x: this.fieldX(this.lanes, b.f), y: b.y },
       { x: this.fieldX(0, b.f), y: b.y },
     ]).endFill();
     this.bg.lineStyle(1, 0x22d3ee, 0.35);
-    this.bg.moveTo(this.fieldX(0, a.f), a.y).lineTo(this.fieldX(LANES, a.f), a.y);
-    this.bg.moveTo(this.fieldX(0, b.f), b.y).lineTo(this.fieldX(LANES, b.f), b.y);
+    this.bg.moveTo(this.fieldX(0, a.f), a.y).lineTo(this.fieldX(this.lanes, a.f), a.y);
+    this.bg.moveTo(this.fieldX(0, b.f), b.y).lineTo(this.fieldX(this.lanes, b.f), b.y);
   }
 
   laneX(l) {
@@ -411,21 +453,35 @@ export class Scene {
   // плоской карточкой. Хвост уходит вглубь на NOTE_P_LEN·NOTE_H_MUL[lane].
   renderNotes(notes, songTime, approach) {
     // вернуть все Mesh в пулы
-    for (let l = 0; l < LANES; l++) {
+    for (let l = 0; l < this.lanes; l++) {
       for (const s of this.active[l]) s.visible = false;
       this.pools[l].push(...this.active[l]);
       this.active[l].length = 0;
     }
+    // индикаторы — тоже в пул
+    for (const s of this.indActive) s.visible = false;
+    this.indPool.push(...this.indActive);
+    this.indActive.length = 0;
+    for (const s of this.indGlowActive) s.visible = false;
+    this.indGlowPool.push(...this.indGlowActive);
+    this.indGlowActive.length = 0;
 
     // обходим дальние→ближние, zIndex дублирует порядок для sortableChildren
     for (let i = notes.length - 1; i >= 0; i--) {
       const n = notes[i];
-      if (n.status !== 'pending') continue;
+      if (n.status !== 'pending' && n.status !== 'holding') continue;
       const dt = n.t - songTime;
       if (dt > approach) continue;
-      const p = dt / approach; // голова ноты: 1 — верх, 0 — хит-линия
+
+      // Голова: p=dt/approach (у holding прижата к хит-линии). Хвост хоула рисуется
+      // СРАЗУ и у pending — игрок заранее видит «эту ноту придётся зажимать»;
+      // при удержании он уползает вглубь, сгорая к хит-линии.
+      const p = Math.max(0, dt / approach);
+      const pTail = n.holdSec
+        ? Math.max(p, (n.t + n.holdSec - songTime) / approach)
+        : p;
       const near = this.persp(p);
-      const far = this.persp(p + NOTE_P_LEN * NOTE_H_MUL[n.lane]);
+      const far = this.persp(pTail + NOTE_P_LEN * NOTE_H_MUL[n.lane]);
       if (near.y < 0 && far.y < 0) continue; // вся плитка за верхней кромкой
 
       const pool = this.pools[n.lane];
@@ -443,7 +499,75 @@ export class Scene {
       m.zIndex = -p;
       m.visible = true;
       this.active[n.lane].push(m);
+
+      if (n.status === 'holding') {
+        // держим — дорожка подсвечена всё время удержания
+        this.laneFlash[n.lane] = Math.max(this.laneFlash[n.lane], 0.3);
+        continue; // диск-индикатор на удерживаемой ноте уже не нужен
+      }
+
+      // Индикатор нажатия: плоский диск строго по ЦЕНТРУ плитки головы
+      // с учётом перспективы — экранная позиция и размеры считаются на средней
+      // глубине плитки (persp/fieldX), поэтому диск «летит» вместе с нотой.
+      const lenP = NOTE_P_LEN * NOTE_H_MUL[n.lane];   // глубина плитки головы
+      const mid = this.persp(p + lenP / 2);
+      const headFar = this.persp(p + lenP);
+      const midL = this.fieldX(n.lane, mid.f);
+      const midR = this.fieldX(n.lane + 1, mid.f);
+      const cx = (midL + midR) / 2;
+      const tileDepth = near.y - headFar.y;           // глубина плитки по экрану
+      // Плоский диск ЛЕЖИТ на поверхности плитки: ширина — доля ширины
+      // дорожки на средней глубине, высота — доля глубины плитки по экрану,
+      // поэтому эллипс сплюснут перспективой так же, как сама нота.
+      const w = (midR - midL) * 0.46;
+      const h = Math.min(tileDepth * 0.55, w * 0.9);  // плоский: не выше, чем широкий
+      const col = LANE_COLORS[n.lane];
+      const lit = dt < 0 ? 1 : Math.max(0, 1 - dt / IND_LIGHT_SEC);
+
+      const s = this.indPool.length ? this.indPool.pop() : this._makeInd();
+      s.x = cx;
+      s.y = mid.y;
+      s.width = w;
+      s.height = h;
+      // тот же цвет, что у дорожки, но чуть ярче краёв плитки;
+      // перед идеалом досвечивается почти добела — «пора нажимать»
+      s.tint = lerpColor(lerpColor(col, 0xffffff, 0.35), 0xffffff, 0.45 * lit);
+      s.alpha = 0.75 + 0.25 * lit;
+      s.zIndex = -p + 0.01; // прямо над СВОЕЙ плиткой: ближние ноты её перекрывают
+      s.visible = true;
+      this.indActive.push(s);
+
+      // ореол в цвет дорожки — разрастается вместе с подсветкой: «вот-вот жми»;
+      // тоже плоский, повторяет пропорции диска
+      const g = this.indGlowPool.length ? this.indGlowPool.pop() : this._makeIndGlow();
+      g.x = cx;
+      g.y = mid.y;
+      const kf = 1.5 + 1.3 * lit;
+      g.width = w * kf;
+      g.height = h * kf;
+      g.tint = col;
+      g.alpha = 0.9 * lit;
+      g.zIndex = -p + 0.02; // аддитивный ореол над своей кнопкой
+      g.visible = lit > 0;
+      // ВСЕГДА в актив: на следующий кадр он всё равно вернётся в пул,
+      // а не пушнуть его сейчас — спрайт утекал бы из пула каждый кадр
+      this.indGlowActive.push(g);
     }
+  }
+
+  _makeInd() {
+    const s = new PIXI.Sprite(this.indTex);
+    s.anchor.set(0.5, 0.5); // центр круглешка совмещён с центром плитки
+    this.noteLayer.addChild(s);
+    return s;
+  }
+
+  _makeIndGlow() {
+    const s = new PIXI.Sprite(this.particleTex);
+    s.blendMode = PIXI.BLEND_MODES.ADD;
+    s.anchor.set(0.5);
+    this.noteLayer.addChild(s);
+    return s;
   }
 
   _makeNoteMesh(lane) {
@@ -550,7 +674,7 @@ export class Scene {
 
     // светомузыка в такт: энергия битов гаснет, луча/пятна/дорожки пульсируют
     let beatMax = 0;
-    for (let l = 0; l < LANES; l++) {
+    for (let l = 0; l < this.lanes; l++) {
       this.beatE[l] = Math.max(0, this.beatE[l] - dt * 2.2);
       if (this.beatE[l] > beatMax) beatMax = this.beatE[l];
     }
@@ -562,7 +686,7 @@ export class Scene {
     }
     for (let i = 0; i < this.washes.length; i++) {
       const ws = this.washes[i];
-      const e = this.beatE[i % LANES];
+      const e = this.beatE[i % this.lanes];
       ws.s.x = ws.nx * this.w + Math.sin(this.time * 0.21 + ws.ph) * this.w * 0.14;
       ws.s.y = ws.ny * this.h + Math.cos(this.time * 0.17 + ws.ph) * this.h * 0.12;
       ws.s.alpha = 0.04 + 0.025 * Math.sin(this.time * 0.33 + ws.ph) + 0.09 * e;
@@ -575,7 +699,7 @@ export class Scene {
       bp.s.y = bp.ny * this.h;
       bp.s.rotation = this.time * bp.spin + bp.ph; // фигурки лениво вращаются
       bp.s.alpha = 0.06 + 0.03 * Math.sin(this.time * 0.8 + bp.ph)
-        + 0.04 * this.beatE[i % LANES];
+        + 0.04 * this.beatE[i % this.lanes];
     }
     for (const st of this.stars) {
       st.ny += st.v * dt; // пыль летит вниз, к игроку
@@ -601,7 +725,7 @@ export class Scene {
 
     // молнии Perfect: форма перерисовывается каждый кадр (мерцание), гаснет за boltMax
     this.boltG.clear();
-    for (let l = 0; l < LANES; l++) {
+    for (let l = 0; l < this.lanes; l++) {
       if (this.boltLife[l] <= 0) continue;
       this.boltLife[l] -= dt;
       if (this.boltLife[l] <= 0) continue;
@@ -611,7 +735,7 @@ export class Scene {
     }
 
     this.fx.clear();
-    for (let l = 0; l < LANES; l++) {
+    for (let l = 0; l < this.lanes; l++) {
       if (this.laneFlash[l] > 0.01) this.laneFlash[l] *= Math.pow(0.002, dt);
       const beatA = 0.09 * this.beatE[l]; // лёгкая подсветка дорожки в такт
       const a = Math.max(this.laneFlash[l], beatA);

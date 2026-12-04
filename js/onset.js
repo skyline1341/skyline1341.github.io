@@ -39,13 +39,18 @@ export function analyzeOnsets(mono, sampleRate, cfg, onProgress) {
   const flux = new Float32Array(frames);
   const bandInc = new Float32Array(frames * 4); // суммарные приросты по полосам
   const bandMax = new Float32Array(frames * 4); // максимальный прирост на один бин полосы
+  const rms = new Float32Array(frames); // громкость кадра — для детекта сустейна (хоулов)
 
   for (let f = 0; f < frames; f++) {
     const off = f * hop;
+    let e = 0;
     for (let i = 0; i < N; i++) {
-      re[i] = mono[off + i] * win[i];
+      const s = mono[off + i];
+      e += s * s;
+      re[i] = s * win[i];
       im[i] = 0;
     }
+    rms[f] = Math.sqrt(e / N);
     fft(re, im);
     let d = 0;
     const bInc = f * 4;
@@ -94,12 +99,57 @@ export function analyzeOnsets(mono, sampleRate, cfg, onProgress) {
   }
 
   const toSec = hop / sampleRate;
+
+  // Сустейн (материал для хоулов): после атаки RMS держится не ниже доли от
+  // пика атаки (и не ниже доли медианной громкости — в тишине «хвост» не
+  // тянем). Короткие провалы (2 кадра) не обрывают хвост; обрыв цепляем по
+  // следующей СИЛЬНОЙ атаке (слабые вставки пропускаем) — иначе тремоло из
+  // коротких ударов стало бы одной гигантской нотой.
+  const fps = sampleRate / hop;
+  const look = Math.max(1, Math.round((cfg.sustainLookSec || 2.8) * fps));
+  const medRms = median(rms);
+  const sustainByFrame = new Map();
+  const sustainOf = (f, selfStrength) => {
+    if (sustainByFrame.has(f)) return sustainByFrame.get(f);
+    let atk = 0;
+    for (let k = f; k <= Math.min(f + 3, frames - 1); k++) atk = Math.max(atk, rms[k]);
+    const floor = Math.max((cfg.sustainFrac || 0.5) * atk,
+      (cfg.sustainFloorFrac || 0.35) * medRms);
+    // Обрыв хвоста — следующая СИЛЬНАЯ атака (сопоставимый всплеск flux).
+    // Слабые вставки (хэты, призвуки) не обрывают: на живой музыке атака
+    // каждые 0.1–0.3 с, и прежний обрыв «по любой следующей атаке» не оставлял
+    // хоулов вообще (0–3 на весь трек).
+    let nextStrong = frames;
+    for (const p of peaks) {
+      if (p.frame <= f) continue;
+      if (p.strength >= 0.6 * selfStrength) {
+        nextStrong = p.frame;
+        break;
+      }
+    }
+    const hardEnd = Math.min(frames - 1, f + look, nextStrong - 1);
+    let end = f;
+    let dips = 0;
+    for (let k = f + 4; k <= hardEnd; k++) {
+      if (rms[k] >= floor) {
+        end = k;
+        dips = 0;
+      } else if (++dips >= 3) {
+        break; // три кадра тиже порога подряд — хвост закончился
+      }
+    }
+    const sec = Math.round((end - f) * toSec * 10000) / 10000;
+    sustainByFrame.set(f, sec);
+    return sec;
+  };
+
   return {
     onsets: peaks.map((p) => ({
       t: Math.round(p.frame * toSec * 10000) / 10000,
       strength: Math.round(p.strength * 10000) / 10000,
       laneHint: p.laneHint,
       bands: p.bands.map((e) => Math.round(e * 10000) / 10000),
+      sustain: sustainOf(p.frame, p.strength),
     })),
     frames,
   };
