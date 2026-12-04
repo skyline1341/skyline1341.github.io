@@ -63,32 +63,62 @@ h2 { font-size: clamp(20px, 4vw, 32px); }
 .keys-hint { color: var(--muted); font-size: 14px; }
 .keys-hint b { color: var(--text); border: 1px solid #33404d; border-radius: 5px; padding: 1px 7px; margin: 0 2px; }
 
-/* --- drop-zone --- */
-#drop {
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  width: min(520px, 100%); padding: 42px 24px;
-  border: 2px dashed #2b3a4a; border-radius: 16px;
-  cursor: pointer; transition: border-color .2s, background .2s;
+/* --- загрузка: маленькая подписанная кнопка справа вверху (не дропзона) --- */
+#btn-upload {
+  position: fixed; top: 16px; right: 18px; z-index: 12; margin: 0;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border: 1px solid #2b3a4a; border-radius: 10px;
+  background: rgba(16, 24, 39, 0.85); color: var(--text);
+  font-size: 14px; cursor: pointer; transition: border-color .2s, background .2s;
 }
-#drop:hover, #drop.over { border-color: var(--cyan); background: rgba(34, 211, 238, 0.06); }
-#drop input { display: none; }
-.drop-icon { font-size: 44px; color: var(--cyan); }
+#btn-upload:hover { border-color: var(--cyan); background: rgba(34, 211, 238, 0.08); }
+#btn-upload input { display: none; }
+#logo-img {
+  width: clamp(96px, 16vw, 160px); height: auto;
+  filter: drop-shadow(0 0 22px rgba(34, 211, 238, 0.35));
+}
 #file-info { color: var(--muted); font-size: 14px; min-height: 18px; }
 
 /* --- список треков: медиатека + сохранённые файлы, с рекордами --- */
 .tracks-caption { color: var(--muted); font-size: 14px; margin: 16px 0 8px; }
-#track-table { width: min(540px, 92%); border-collapse: collapse; font-size: 15px; }
-#track-table th {
-  color: var(--muted); font-size: 12px; font-weight: 600; text-align: left;
-  text-transform: uppercase; letter-spacing: .06em; padding: 6px 10px;
+/* колонок стало больше (по слову оценки) — таблица скроллится по горизонтали */
+.table-wrap {
+  /* flex:none — обёртка не должна сжиматься внутри flex-колонки экрана,
+     иначе длинный список обрезается вместо прокрутки самого экрана */
+  flex: none;
+  /* колонки-сложности широкие не нужны, но на ноутбуке таблица влазит
+     заметно шире — 92% вьюпорта оставляют powietку по краям, не впритык */
+  width: min(1150px, 92%); overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: thin; scrollbar-color: #2b3a4a transparent;
+  touch-action: pan-x pan-y;
 }
-#track-table td { padding: 9px 10px; border-top: 1px solid #22303d; vertical-align: middle; }
+#track-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 15px; }
+#track-table th {
+  color: var(--muted); font-size: 11px; font-weight: 600; text-align: left;
+  text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px; white-space: nowrap;
+}
+#track-table td { padding: 9px 8px; border-top: 1px solid #22303d; vertical-align: middle; }
 #track-table tbody tr { cursor: pointer; transition: background .15s; }
 #track-table tbody tr:hover { background: rgba(34, 211, 238, 0.08); }
-.t-name { color: var(--text); }
-.t-rec { color: var(--muted); white-space: nowrap; }
-.t-grade { font-weight: 800; color: var(--lime); }
-.t-date { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.t-name { color: var(--text); white-space: nowrap; }
+/* рекорд: слово оценки, очки и дата стопкой в ячейке своей колонки-сложности */
+.t-rec { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.t-rec-word { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.t-rec-score { color: var(--text); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.t-rec-date { color: var(--muted); font-size: 12px; white-space: nowrap; }
+/* колонки таблиц названы сложностями — подкрашены как карточки выбора уровня */
+#track-head .dh-c0 { color: var(--lime); }
+#track-head .dh-c1 { color: var(--cyan); }
+#track-head .dh-c2 { color: var(--amber); }
+#track-head .dh-c3 { color: var(--magenta); }
+#track-head .dh-c4 { color: #fb7185; }
+#track-head .dh-old { color: var(--muted); }
+/* слово оценки в своей колонке подкрашено по уровню */
+.t-g0 { color: #f87171; }
+.t-g1 { color: var(--muted); }
+.t-g2 { color: var(--amber); }
+.t-g3 { color: var(--cyan); }
+.t-g4 { color: var(--lime); text-shadow: 0 0 10px rgba(163, 230, 53, 0.5); }
 .t-del {
   background: none; border: none; cursor: pointer;
   color: var(--muted); font-size: 15px; padding: 2px 6px;
@@ -142,9 +172,21 @@ h2 { font-size: clamp(20px, 4vw, 32px); }
   transition: border-color .15s, transform .15s;
 }
 .diff-card:hover { transform: translateY(-2px); }
-.diff-card.selected { border-color: var(--cyan); box-shadow: 0 0 16px rgba(34, 211, 238, 0.35); }
-.diff-card .d-name { font-weight: 700; font-size: 17px; margin-bottom: 6px; }
-.diff-card .d-meta { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.diff-card.selected { box-shadow: 0 0 16px rgba(34, 211, 238, 0.35); }
+.diff-card .d-name { font-weight: 700; font-size: 19px; }
+/* цвета по нарастанию сложности: светло → тяжело */
+.diff-card.diff-c0 { border-color: rgba(163, 230, 53, 0.55); }
+.diff-card.diff-c0 .d-name { color: var(--lime); }
+.diff-card.diff-c1 { border-color: rgba(34, 211, 238, 0.55); }
+.diff-card.diff-c1 .d-name { color: var(--cyan); }
+.diff-card.diff-c2 { border-color: rgba(251, 191, 36, 0.6); }
+.diff-card.diff-c2 .d-name { color: var(--amber); }
+.diff-card.diff-c3 { border-color: rgba(232, 121, 249, 0.65); }
+.diff-card.diff-c3 .d-name { color: var(--magenta); }
+.diff-card.diff-c4 { border-color: rgba(251, 113, 133, 0.7); }
+.diff-card.diff-c4 .d-name { color: #fb7185; }
+.diff-card.diff-c0.selected, .diff-card.diff-c1.selected { border-color: var(--cyan); }
+.diff-card.diff-c2.selected, .diff-card.diff-c3.selected, .diff-card.diff-c4.selected { border-color: var(--magenta); }
 .cal { color: var(--muted); font-size: 14px; }
 .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; justify-content: center; }
 
@@ -159,9 +201,27 @@ button { font: inherit; color: var(--text); border-radius: 10px; padding: 12px 2
 .btn-ghost:hover { color: var(--text); border-color: var(--muted); }
 
 /* --- HUD --- */
-#hud { display: flex; justify-content: space-between; align-items: flex-start; padding: 14px 20px; }
-#hud-score { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; text-shadow: 0 0 14px rgba(34, 211, 238, 0.5); }
-#hud-combo { font-size: 22px; color: var(--lime); text-shadow: 0 0 12px rgba(163, 230, 53, 0.6); }
+/* HUD: очки+комбо слева-вверху (столбиком), время по центру, пауза справа */
+#hud { position: relative; display: flex; align-items: flex-start; padding: 14px 20px; }
+#hud-left { display: inline-flex; flex-direction: column; gap: 2px; }
+#hud-score { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; text-shadow: 0 0 14px rgba(34, 211, 238, 0.5); }
+#hud-combo { font-size: 15px; color: var(--lime); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; text-shadow: 0 0 12px rgba(163, 230, 53, 0.5); }
+/* дельта очков справа от счёта: прибавка — лаймовая, штраф — красная (в тон HUD).
+   Каждое изменение «выныривает» снизу (delta-pop), затем плавно гаснет (fade) */
+#hud-score-row { display: flex; align-items: baseline; gap: 10px; }
+#hud-delta { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: 0; }
+#hud-delta.show { animation: delta-pop .22s ease-out forwards; }
+#hud-delta.fade { opacity: 0; transition: opacity .6s; }
+@keyframes delta-pop {
+  from { opacity: 0; transform: translateY(10px) scale(0.7); }
+  to   { opacity: 1; transform: none; }
+}
+#hud-delta.pos { color: var(--lime); text-shadow: 0 0 12px rgba(163, 230, 53, 0.55); }
+#hud-delta.neg { color: #f87171; text-shadow: 0 0 12px rgba(248, 113, 113, 0.55); }
+@media (prefers-reduced-motion: reduce) {
+  #hud-delta.show { animation: none; opacity: 1; }
+}
+#hud-time { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); font-size: 17px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #judge {
   align-self: center; font-size: 34px; font-weight: 800; opacity: 0;
   transition: opacity .1s; text-shadow: 0 0 18px currentColor;
@@ -169,7 +229,7 @@ button { font: inherit; color: var(--text); border-radius: 10px; padding: 12px 2
 #judge.perfect { color: var(--cyan); opacity: 1; }
 #judge.good { color: var(--lime); opacity: 1; }
 #judge.miss { color: #f87171; opacity: 1; }
-#btn-pause { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); }
+#btn-pause { position: fixed; top: 14px; right: 18px; } /* справа-вверху: не перекрывает таймер и комбо */
 /* предстартовый отсчёт 3-2-1 / «СТАРТ!» поверх сцены */
 #countdown {
   position: fixed; inset: 0; z-index: 10; pointer-events: none;
@@ -184,9 +244,44 @@ button { font: inherit; color: var(--text); border-radius: 10px; padding: 12px 2
 }
 
 /* --- результаты --- */
-#res-grade { font-size: clamp(64px, 14vw, 120px); font-weight: 900; color: var(--lime); text-shadow: 0 0 40px rgba(163, 230, 53, 0.55); }
+#res-diff { font-size: clamp(26px, 5vw, 44px); font-weight: 800; color: var(--cyan); letter-spacing: .06em; }
+/* оценка — русским словом; цвет и свечение по уровню (tier 0..4):
+   «Ужасно» приглушённое, но в той же неоновой стилистике */
+#res-grade { font-size: clamp(44px, 10vw, 96px); font-weight: 900; letter-spacing: .04em; }
+#res-grade.grade-0 { color: #6b7684; text-shadow: 0 0 14px rgba(107, 118, 132, 0.35); }
+#res-grade.grade-1 { color: #b8c4d0; text-shadow: 0 0 18px rgba(184, 196, 208, 0.4); }
+#res-grade.grade-2 { color: var(--amber); text-shadow: 0 0 26px rgba(251, 191, 36, 0.5); }
+#res-grade.grade-3 { color: var(--cyan); text-shadow: 0 0 36px rgba(34, 211, 238, 0.65); }
+#res-grade.grade-4 { color: var(--lime); text-shadow: 0 0 48px rgba(163, 230, 53, 0.75); animation: grade-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes grade-pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+#res-score { font-size: clamp(20px, 4vw, 30px); font-weight: 700; font-variant-numeric: tabular-nums; }
+#res-score .res-max { color: var(--muted); font-weight: 400; }
 #res-stats { color: var(--muted); line-height: 2; font-size: 17px; }
 #res-stats b { color: var(--text); }
+
+/* конфетти/салют над экраном результатов — количество зависит от игры */
+#confetti {
+  position: fixed; inset: 0; pointer-events: none; overflow: hidden;
+}
+.confetti-piece {
+  position: absolute; top: -24px; width: 10px; height: 16px; border-radius: 2px;
+  animation: confetti-fall linear forwards;
+}
+@keyframes confetti-fall {
+  to { transform: translateY(110vh) rotate(720deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #res-grade.grade-4 { animation: none; }
+  .confetti-piece { animation-duration: 6s !important; }
+}
+
+/* плавное высветление кадра перед переходом к результатам */
+#fade-overlay {
+  position: fixed; inset: 0; z-index: 15; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, rgba(255, 255, 255, 0.9) 0%, rgba(230, 237, 243, 0.55) 55%, rgba(230, 237, 243, 0.2) 100%);
+  opacity: 0; transition: opacity .55s ease-in;
+}
+#fade-overlay.on { opacity: 1; }
 
 /* --- пауза --- */
 #pause-overlay {
