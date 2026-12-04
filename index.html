@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Piano Hero Custom</title>
+  <!-- favicon: браузер сам уменьшает; apple-touch-icon: иконка «На экран Домой» в Safari (iPad/iPhone) -->
   <link rel="icon" type="image/png" href="images/logo.png">
   <link rel="apple-touch-icon" href="images/logo.png">
   <link rel="stylesheet" href="css/style.css">
@@ -11,25 +12,30 @@
 <body>
   <div id="stage"></div>
 
-  <!-- Экран 1: выбор файла -->
+  <!-- Экран 1: выбор файла. Загрузка — маленькая кнопка справа вверху,
+       основной контент — логотип + таблица треков -->
   <section id="scr-upload" class="screen active">
-    <h1>PIANO <span class="accent">HERO</span> CUSTOM</h1>
-    <p class="sub">Выбери на устройстве любимый трек</p>
-    <label id="drop" for="file">
-      <input type="file" id="file" accept=".mp3,audio/mpeg,audio/*">
-      <span class="drop-icon">♫</span>
-      <span class="drop-text">Выбери MP3&nbsp;<span class="accent">(или перетащи сюда)</span></span>
+    <label id="btn-upload" for="file" title="Загрузить свои MP3 (можно несколько сразу)">⬆ Загрузить трек
+      <input type="file" id="file" accept=".mp3,audio/mpeg,audio/*" multiple>
     </label>
+    <img id="logo-img" src="images/logo.png" alt="Piano Hero Custom">
+    <h1>PIANO <span class="accent">HERO</span> CUSTOM</h1>
     <div id="file-info"></div>
-    <div class="tracks-caption">…или выбери трек из списка:</div>
-    <table id="track-table">
-      <thead>
-        <tr><th>Трек</th><th>Рекорд</th><th>Дата</th><th></th></tr>
-      </thead>
-      <tbody id="track-tbody"></tbody>
-    </table>
+    <div class="tracks-caption">Выбери трек из списка:</div>
+    <div class="table-wrap">
+      <table id="track-table">
+        <thead>
+          <!-- колонки = сложности; «?» — старые рекорды, сыгранные до разделения
+               по уровням; пустая последняя — кнопка удаления трека -->
+          <tr id="track-head">
+            <th>Трек</th><th class="dh-c0">Лёгкий</th><th class="dh-c1">Средний</th><th class="dh-c2">Сложный</th><th class="dh-c3">Эксперт</th><th class="dh-c4">Псих</th><th class="dh-old" title="Рекорды, сыгранные до разделения по сложностям">?</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="track-tbody"></tbody>
+      </table>
+    </div>
     <div id="err"></div>
-    <p class="keys-hint">Клавиши: <b>D</b> <b>F</b> <b>J</b> <b>K</b> или стрелки · тап по экрану</p>
+    <p class="keys-hint">Клавиши: <b>D</b> <b>F</b> <b>J</b> <b>K</b> или стрелки · «Псих» — <b>S</b> <b>D</b> <b>F</b> <b>J</b> <b>K</b> <b>L</b> · тап по экрану</p>
   </section>
 
   <!-- Экран 2: прогресс анализа -->
@@ -51,30 +57,49 @@
       <label class="cal">Калибровка задержки: <input type="range" id="cal-slider" min="-150" max="150" step="5" value="0"> <span id="cal-val">0&nbsp;мс</span></label>
       <button id="btn-play" class="btn-primary">▶ Играть</button>
     </div>
-    <button id="btn-new" class="btn-ghost">Другой трек</button>
+    <div class="row">
+      <!-- после загрузки можно сразу добрать ещё треки, не теряя текущий -->
+      <button id="btn-more" class="btn-ghost">＋ Загрузить ещё</button>
+      <button id="btn-new" class="btn-ghost">Другой трек</button>
+    </div>
   </section>
 
   <!-- Экран 4: HUD поверх игры -->
   <section id="scr-game" class="screen hud-only">
     <div id="hud">
-      <div id="hud-score">0</div>
-      <div id="hud-combo"></div>
+      <!-- слева-вверху: очки и под ними комбо с мягким множителем;
+           время — по центру; пауза — справа-вверху -->
+      <div id="hud-left">
+        <!-- очки, а чуть правее — дельта: +зелёным / −красным -->
+        <div id="hud-score-row">
+          <div id="hud-score">0</div>
+          <span id="hud-delta" aria-live="off"></span>
+        </div>
+        <div id="hud-combo"></div>
+      </div>
+      <div id="hud-time" aria-live="off"></div>
     </div>
     <div id="judge" aria-live="polite"></div>
     <div id="countdown" class="hidden" aria-live="polite"></div>
     <button id="btn-pause" class="btn-ghost">⏸ Пауза</button>
   </section>
 
-  <!-- Экран 5: результаты -->
+  <!-- Экран 5: результаты. Сложность и оценка — крупными словами,
+       очки «сыграно из максимально возможных» -->
   <section id="scr-results" class="screen">
-    <h2>Результат</h2>
+    <div id="res-diff"></div>
     <div id="res-grade"></div>
+    <div id="res-score"></div>
     <div id="res-stats"></div>
+    <div id="confetti" aria-hidden="true"></div>
     <div class="row">
       <button id="btn-again" class="btn-primary">Играть заново</button>
       <button id="btn-new2" class="btn-ghost">Другой трек</button>
     </div>
   </section>
+
+  <!-- Плавное высветление перед переходом к результатам -->
+  <div id="fade-overlay" class="hidden" aria-hidden="true"></div>
 
   <!-- Оверлей паузы -->
   <div id="pause-overlay" class="hidden">
